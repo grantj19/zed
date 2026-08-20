@@ -4,11 +4,14 @@ use crate::{
     GoToTypeDefinition, Paste, Rename, RevealInFileManager, RunToCursor, SelectMode,
     SelectionEffects, SelectionExt, ToDisplayPoint, ToggleCodeActions,
     actions::{Format, FormatSelections},
+    context_menu_commands::append_context_menu_commands,
+    editor_settings::EditorSettings,
     selections_collection::SelectionsCollection,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{Context, DismissEvent, Entity, Focusable as _, Pixels, Point, Subscription, Window};
 use project::DisableAiSettings;
+use settings::Settings as _;
 use std::ops::Range;
 use text::PointUtf16;
 use workspace::OpenInTerminal;
@@ -243,7 +246,11 @@ pub fn deploy_context_menu(
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
             });
 
-        ui::ContextMenu::build(window, cx, |menu, _window, _cx| {
+        let context_menu_commands = EditorSettings::get_global(cx).context_menu_commands.clone();
+        let workspace = editor.workspace().map(|workspace| workspace.downgrade());
+        let editor_handle = cx.weak_entity();
+
+        ui::ContextMenu::build(window, cx, move |menu, _window, _cx| {
             let builder = menu
                 .on_blur_subscription(Subscription::new(|| {}))
                 .when(run_to_cursor, |builder| {
@@ -318,6 +325,18 @@ pub fn deploy_context_menu(
                     "View File History",
                     Box::new(git::FileHistory),
                 );
+            let builder = if let (Some(workspace), true) =
+                (workspace.clone(), !context_menu_commands.is_empty())
+            {
+                append_context_menu_commands(
+                    builder,
+                    &context_menu_commands,
+                    workspace,
+                    editor_handle.clone(),
+                )
+            } else {
+                builder
+            };
             match focus {
                 Some(focus) => builder.context(focus),
                 None => builder,
@@ -356,12 +375,14 @@ pub fn deploy_context_menu(
 mod tests {
     use super::*;
     use crate::{
-        editor_tests::init_test,
+        editor_tests::{init_test, update_test_editor_settings},
         test::{
             editor_lsp_test_context::EditorLspTestContext, editor_test_context::EditorTestContext,
         },
     };
     use indoc::indoc;
+    use project::TaskSourceKind;
+    use settings::ContextMenuCommandContent;
 
     #[gpui::test]
     async fn test_mouse_context_menu(cx: &mut gpui::TestAppContext) {
@@ -451,5 +472,96 @@ mod tests {
         cx.run_until_parked();
 
         assert!(cx.debug_bounds("MENU_ITEM-Copy").is_some());
+    }
+
+    #[gpui::test]
+    async fn test_context_menu_command_from_settings(cx: &mut gpui::TestAppContext) {
+        init_test(cx, |_| {});
+        update_test_editor_settings(cx, &|settings| {
+            settings.context_menu_commands = Some(vec![ContextMenuCommandContent {
+                label: "Copy path: $ZED_FILE:$ZED_ROW".to_string(),
+                command: "echo".to_string(),
+                args: vec!["$ZED_FILE:$ZED_ROW".to_string()],
+                env: Default::default(),
+                cwd: None,
+                use_new_terminal: None,
+            }]);
+        });
+
+        let mut cx = EditorLspTestContext::new_rust(
+            lsp::ServerCapabilities {
+                hover_provider: Some(lsp::HoverProviderCapability::Simple(true)),
+                ..Default::default()
+            },
+            cx,
+        )
+        .await;
+
+        let file_path = EditorLspTestContext::root_path().join("dir").join("file.rs");
+        let expected_arg = format!("{}:1", file_path.display());
+
+        cx.set_state(indoc! {"
+            fn teˇst() {
+                do_work();
+            }
+        "});
+        let point = cx.display_point(indoc! {"
+            fn teˇst() {
+                do_work();
+            }
+        "});
+
+        cx.update_editor(|editor, window, cx| {
+            deploy_context_menu(editor, Some(Default::default()), point, window, cx);
+        });
+        cx.run_until_parked();
+
+        assert!(
+            cx.debug_bounds("MENU_ITEM-Copy path: $ZED_FILE:$ZED_ROW")
+                .is_some(),
+            "custom context menu command should appear in the menu"
+        );
+
+        let context_menu = cx.editor(|editor, _, _| {
+            editor
+                .mouse_context_menu
+                .as_ref()
+                .expect("context menu should be open")
+                .context_menu
+                .clone()
+        });
+
+        context_menu.update_in(&mut cx.cx.cx, |context_menu, window, cx| {
+            context_menu
+                .select_last(window, cx)
+                .expect("custom command should be selectable");
+            context_menu.confirm(&menu::Confirm, window, cx);
+        });
+        cx.run_until_parked();
+
+        let task_inventory = cx.workspace.read_with(&cx.cx.cx, |workspace, cx| {
+            workspace
+                .project()
+                .read(cx)
+                .task_store()
+                .read(cx)
+                .task_inventory()
+                .cloned()
+                .expect("project should have a task inventory")
+        });
+
+        let (task_source_kind, resolved_task) =
+            task_inventory.read_with(&cx.cx.cx, |inventory, _| {
+            inventory
+                .last_scheduled_task(None)
+                .expect("context menu command should schedule a task")
+        });
+
+        assert!(
+            matches!(task_source_kind, TaskSourceKind::AbsPath { .. }),
+            "task should come from context menu command"
+        );
+        assert_eq!(resolved_task.resolved.command, Some("echo".to_string()));
+        assert_eq!(resolved_task.resolved.args, vec![expected_arg]);
     }
 }
