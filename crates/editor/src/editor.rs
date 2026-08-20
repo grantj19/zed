@@ -36,6 +36,7 @@ mod jsx_tag_auto_close;
 mod linked_editing_ranges;
 mod lsp_ext;
 mod mouse_context_menu;
+mod context_menu_commands;
 pub mod movement;
 mod persistence;
 mod runnables;

@@ -1,5 +1,6 @@
 use core::num;
 
+use collections::HashMap;
 use gpui::App;
 use language::CursorShape;
 use project::project_settings::DiagnosticSeverity;
@@ -70,6 +71,18 @@ pub struct EditorSettings {
     pub diff_view_style: DiffViewStyle,
     pub minimum_split_diff_width: f32,
     pub file_diff: FileDiffSettings,
+    pub context_menu_commands: Vec<ContextMenuCommand>,
+}
+
+/// A shell command configured in settings to appear in the editor context menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContextMenuCommand {
+    pub label: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: HashMap<String, String>,
+    pub cwd: Option<String>,
+    pub use_new_terminal: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -328,6 +341,19 @@ impl Settings for EditorSettings {
             file_diff: FileDiffSettings {
                 show_full_file: file_diff.show_full_file.unwrap(),
             },
+            context_menu_commands: editor
+                .context_menu_commands
+                .unwrap_or_default()
+                .into_iter()
+                .map(|command| ContextMenuCommand {
+                    label: command.label,
+                    command: command.command,
+                    args: command.args,
+                    env: command.env,
+                    cwd: command.cwd,
+                    use_new_terminal: command.use_new_terminal.unwrap_or(false),
+                })
+                .collect(),
         }
     }
 }

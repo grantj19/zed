@@ -279,6 +279,35 @@ pub struct EditorSettingsContent {
     ///
     /// Default: 100
     pub minimum_split_diff_width: Option<f32>,
+
+    /// Shell commands to show in the editor's right-click context menu.
+    /// Each command receives the file path and cursor position via task variables
+    /// such as `ZED_FILE`, `ZED_ROW`, and `ZED_COLUMN`.
+    pub context_menu_commands: Option<Vec<ContextMenuCommandContent>>,
+}
+
+/// A shell command to run from the editor's right-click context menu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ContextMenuCommandContent {
+    /// Human-readable label shown in the context menu. Supports task variable
+    /// substitution (e.g. `"Copy $ZED_FILE:$ZED_ROW"`).
+    pub label: String,
+    /// Executable command to spawn.
+    pub command: String,
+    /// Arguments passed to the command. Supports task variable substitution.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Environment variable overrides for the command.
+    #[serde(default)]
+    pub env: HashMap<String, String>,
+    /// Working directory for the command. Defaults to the project root.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// Whether to spawn the command in a new terminal tab.
+    ///
+    /// Default: false
+    #[serde(default)]
+    pub use_new_terminal: Option<bool>,
 }
 
 #[derive(

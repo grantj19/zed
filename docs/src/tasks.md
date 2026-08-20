@@ -255,6 +255,42 @@ Hook tasks are resolved from the same global and worktree-local `tasks.json` fil
 
 Tasks that define `hooks` are still available from the task modal like any other task, so the same template can be reused for manual runs.
 
+## Custom Editor Context Menu Commands
+
+The editor supports running custom shell commands from the right-click context menu.
+Define commands in your `settings.json` under `editor.context_menu_commands`.
+When a command is selected, it is resolved against the file and cursor position where you right-clicked.
+
+Editor context menu commands support the standard task variables, including:
+
+- `ZED_FILE`: absolute path to the file.
+- `ZED_ROW`: 1-based line number of the cursor.
+- `ZED_COLUMN`: 1-based column number of the cursor.
+- `ZED_SELECTED_TEXT`: currently selected text, if any.
+- `ZED_WORKTREE_ROOT`: absolute path to the worktree root.
+- `ZED_RELATIVE_FILE`: file path relative to the worktree root.
+- `ZED_FILENAME`: file name.
+- `ZED_STEM`: file name without extension.
+- `ZED_DIRNAME`: directory containing the file.
+
+For example:
+
+```json [settings]
+{
+  "editor": {
+    "context_menu_commands": [
+      {
+        "label": "Copy path: $ZED_FILE:$ZED_ROW",
+        "command": "echo",
+        "args": ["$ZED_FILE:$ZED_ROW"]
+      }
+    ]
+  }
+}
+```
+
+Each command also supports optional `env`, `cwd`, and `use_new_terminal` fields with the same semantics as tasks.
+
 ## Custom Git Commands
 
 The Git Graph supports running custom Git command tasks from the commit context menu.
